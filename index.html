@@ -1389,7 +1389,7 @@
             }
 
             function maybeAskRole() {
-                if (!role.set && document.getElementById('confirmModal').classList.contains('hidden')) openRoleModal();
+                if (!live.loading && !role.set && document.getElementById('confirmModal').classList.contains('hidden')) openRoleModal();
             }
 
             // =====================================================================
@@ -3145,7 +3145,27 @@
                 return 'copia este mensaje y pégalo en la app (botón 📲):\n[GOLF24:' + code + ']';
             }
 
-            function snapshotFooter() { return '\n📲 Síguelo en directo, ' + linkOrCode(encodeData(buildSnapshot())); }
+            // Enlace corto si el sorteo y mis golpes ya están en la base de datos; si no, el largo, que lo lleva todo dentro
+            function shortLinkReady() {
+                return Boolean(FIRE_PROJECT) && Boolean(liveTopic()) && /^http/.test(window.location.protocol) && !livePending().length &&
+                    (sentRevs().snap === 1 || live.snap === state.drawId);
+            }
+
+            function snapshotFooter() {
+                if (shortLinkReady()) return '\n📲 Síguelo en directo:\n' + window.location.href.split('#')[0].split('?')[0] + '#s=' + state.drawId;
+                return '\n📲 Síguelo en directo, ' + linkOrCode(encodeData(buildSnapshot()));
+            }
+
+            // Espera unos segundos a que suba lo pendiente para poder mandar el enlace corto
+            function whenShortLink(fn) {
+                if (state.demo || !FIRE_PROJECT || !navigator.onLine || shortLinkReady()) { fn(); return; }
+                const until = Date.now() + 6000;
+                toast('⏳ Preparando el enlace…');
+                liveSend();
+                (function wait() {
+                    if (shortLinkReady() || Date.now() > until) fn(); else setTimeout(wait, 150);
+                })();
+            }
 
             function pairLabel(t) {
                 const c = captainOf(t);
@@ -3165,7 +3185,7 @@
                     msg += '\n';
                 });
                 msg += '✍️ = *capitán* (hándicap más bajo de la pareja). Es quien anota: lo suyo y lo de la pareja rival. La app comprueba que coinciden.\n👉 Abrid todos el enlace y tocad vuestro nombre.\n';
-                openShareModal('🎲 Enviar Sorteo al Grupo', msg + snapshotFooter());
+                whenShortLink(function () { openShareModal('🎲 Enviar Sorteo al Grupo', msg + snapshotFooter()); });
             }
 
             function copyFlightSyncMessage(flightId) {
@@ -3178,7 +3198,7 @@
                     msg += '• *' + s.team.name + '*: ' + (s.holesPlayed > 0 ? ('⭐ ' + s.stablefordTotal + ' pts en ' + s.holesPlayed + ' hoyos (' + s.grossTotal + ' golpes)') : 'Sin anotar') + ' · 🥂 ' + s.totalDrinks + '\n';
                 });
                 closeSyncModal();
-                openShareModal('📤 Enviar Partida ' + flight.id + ' al Grupo', msg + snapshotFooter());
+                whenShortLink(function () { openShareModal('📤 Enviar Partida ' + flight.id + ' al Grupo', msg + snapshotFooter()); });
             }
 
             function readPlayer(a, fb) {
@@ -3323,7 +3343,7 @@
             }
             const LIVE_URL = 'https://ntfy.sh/';
             const SENT_KEY = STORAGE_KEY + '_enviado';
-            const live = { round: 0, es: null, topic: '', on: false, sending: false, sendTimer: null, retryTimer: null, waitMs: 4000, inbox: [], inboxTimer: null };
+            const live = { snap: '', loading: false, round: 0, es: null, topic: '', on: false, sending: false, sendTimer: null, retryTimer: null, waitMs: 4000, inbox: [], inboxTimer: null };
 
             function liveTopic() { return (state.demo || state.drawId === 'base') ? '' : 'golfchampan-' + state.drawId; }
 
@@ -3343,10 +3363,12 @@
                     const c = state.cards[id];
                     if (c.rev > (sent.card[id] || 0) && (id === role.team || c.byRival)) out.push({ k: id, rev: c.rev, msg: { v: 3, t: 'card', k: id, c: packCard(c) } });
                 });
-                if (role.org && state.cfgRev > sent.cfg) {
+                if (role.org && (state.cfgRev > sent.cfg || (FIRE_PROJECT && sent.snap !== 1))) {
                     const tees = Object.keys(LEON_TEES), hc = [];
                     state.teams.forEach(function (t) { [t.player1, t.player2].forEach(function (p) { hc.push([p.pid, p.hcpIndex, tees.indexOf(p.tee), p.ok ? 1 : 0]); }); });
                     out.push({ k: 'cfg', rev: state.cfgRev, msg: { v: 3, t: 'cfg', c: state.cfgRev, h: state.activeHoles, m: state.hcpFormula, o: state.official, p: state.pars.join(''), hc: hc } });
+                    // Parejas y partidas, para quien entra con el enlace corto
+                    if (FIRE_PROJECT) { const snap = buildSnapshot(); delete snap.s; out[out.length - 1].msg.snap = snap; }
                 }
                 return out;
             }
@@ -3378,7 +3400,7 @@
                     if (!res.ok) throw new Error(String(res.status));
                     if (topic === liveTopic()) {
                         const sent = sentRevs();
-                        if (next.k === 'cfg') sent.cfg = next.rev; else sent.card[next.k] = next.rev;
+                        if (next.k === 'cfg') { sent.cfg = next.rev; if (next.msg.snap) sent.snap = 1; } else sent.card[next.k] = next.rev;
                         try { window.localStorage.setItem(SENT_KEY, JSON.stringify(sent)); } catch (e) {}
                     }
                     return 0;
@@ -3464,6 +3486,7 @@
                     if (!m || m.v !== 3) return;
                     if (m.t === 'card' && m.k >= 1 && m.k <= 6 && Array.isArray(m.c) && (!rows[m.k - 1] || m.c[0] > rows[m.k - 1][0])) rows[m.k - 1] = m.c;
                     if (m.t === 'cfg' && (!cfg || m.c > cfg.c)) cfg = m;
+                    if (m.t === 'cfg' && m.snap && m.snap.d === state.drawId) live.snap = state.drawId;
                 });
                 if (cfg && cfg.c > state.cfgRev && cfg.c > (state.liveCfg ? state.liveCfg.c : 0)) {
                     state.liveCfg = cfg;
@@ -3483,7 +3506,7 @@
                 else if (fresh.length && fresh.length <= 2) toast(fresh.map(function (x) { return x.t.name + ', hoyo ' + x.h + ': ' + scoreName(x.t.scores[x.h], state.pars[x.h - 1]); }).join(' · '));
             }
 
-            // Ajustes recibidos en directo (los nombres y parejas solo viajan en el enlace)
+            // Ajustes recibidos en directo (las parejas llegan con el enlace)
             function applyLiveCfg() {
                 const l = state.liveCfg;
                 if (!l || !(l.c > state.cfgRev)) return;
@@ -3541,12 +3564,43 @@
                 return '✅ ' + pl.name + ': hándicap ' + pl.hcpIndex;
             }
 
+            // Enlace corto: descarga el sorteo y las tarjetas. Si no hay red, ofrece reintentar
+            function loadShortLink(id) {
+                live.loading = true;
+                toast('⏳ Cargando el sorteo…');
+                const ctl = new AbortController(), kill = setTimeout(function () { ctl.abort(); }, 12000);
+                fetch(fireUrl(id), { cache: 'no-store', signal: ctl.signal }).then(function (res) {
+                    if (!res.ok) throw new Error(String(res.status));
+                    return res.json();
+                }).then(function (doc) {
+                    const get = function (k) { return doc.fields && doc.fields[k] ? JSON.parse(doc.fields[k].stringValue) : null; };
+                    const p = get('cfg').snap;
+                    p.s = [1, 2, 3, 4, 5, 6].map(function (k) { const m = get('c' + k); return m && Array.isArray(m.c) ? m.c : 0; });
+                    live.loading = false;
+                    const msg = applySyncPayload(p);
+                    if (msg === false) throw new Error('datos');
+                    try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+                    goToFirstDiff();
+                    renderAll();
+                    if (msg) toast(msg);
+                    maybeAskRole();
+                }).catch(function (e) {
+                    live.loading = false;
+                    const gone = e && (e.message === '404' || e.message === '403');
+                    askConfirm(gone ? 'Enlace no válido' : 'No se ha podido cargar el sorteo',
+                        gone ? 'Ese sorteo no existe. Comprueba que has abierto el último enlace del grupo.' : 'Parece que no hay cobertura. El enlace sigue valiendo: inténtalo otra vez cuando tengas red.',
+                        gone ? 'Entendido' : 'Reintentar', function () { if (!gone) loadShortLink(id); });
+                }).then(function () { clearTimeout(kill); });
+            }
+
             function importSyncCode() {
                 const raw = (document.getElementById('importCodeBox').value || '').trim();
                 if (!raw) {
                     toast('Pega primero el mensaje recibido por WhatsApp');
                     return;
                 }
+                const shortMatch = raw.match(/#s=([a-z0-9]{16})/);
+                if (shortMatch && FIRE_PROJECT) { closeSyncModal(); loadShortLink(shortMatch[1]); return; }
                 try {
                     let token = raw;
                     const tagMatch = raw.match(/\[GOLF24:([^\]]+)\]/i);
@@ -3643,6 +3697,8 @@
             function checkHashImport() {
                 try {
                     const hash = window.location.hash || '';
+                    const short = hash.match(/#s=([a-z0-9]{16})/);
+                    if (short && FIRE_PROJECT) { loadShortLink(short[1]); return; }
                     const m = hash.match(/#g=([A-Za-z0-9\-_]+)/);
                     if (m && m[1]) {
                         const payload = decodeData(m[1]);
