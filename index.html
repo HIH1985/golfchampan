@@ -380,15 +380,21 @@
                             Sorteo de Parejas y Partidas
                         </h2>
                         <p class="text-[11px] text-forest-100/90 mt-0.5">
-                            Mezcla los 12 jugadores en 6 parejas y reparte salidas a las <strong>10:50h, 11:00h y 11:10h</strong>.
+                            El sorteo igualado junta hándicaps altos con bajos para que las 6 parejas tengan un nivel parecido. Salidas a las <strong>10:50h, 11:00h y 11:10h</strong>.
                         </p>
                     </div>
                     <fieldset id="orgDraw" class="min-w-0 grid grid-cols-2 gap-2 disabled:opacity-50">
                         <button
                             type="button"
+                            onclick="openConfirmModal('shuffleEven')"
+                            style="grid-column: 1 / -1" class="bg-white text-forest-900 hover:bg-forest-50 active:scale-95 transition rounded-xl py-2.5 px-3 text-xs font-black shadow-sm">
+                            ⚖️ Sortear parejas igualadas
+                        </button>
+                        <button
+                            type="button"
                             onclick="openConfirmModal('shuffle')"
-                            class="bg-white text-forest-900 hover:bg-forest-50 active:scale-95 transition rounded-xl py-2.5 px-3 text-xs font-black shadow-sm">
-                            🎲 Sortear Todo
+                            class="bg-white/15 hover:bg-white/25 text-champagne-200 border border-white/20 active:scale-95 transition rounded-xl py-2.5 px-3 text-xs font-extrabold">
+                            🎲 Todo al azar
                         </button>
                         <button
                             type="button"
@@ -2713,10 +2719,33 @@
                 return copy;
             }
 
-            function performShuffleAll() {
+            // Suma de hándicaps de cada pareja: se sortea entre todos los repartos
+            // cuya diferencia entre la pareja de más y la de menos esté a 4 puntos o menos de la mínima posible
+            const EVEN_MARGIN = 4;
+            function drawEvenPairs(players) {
+                const all = [];
+                let best = Infinity;
+                (function walk(rest, pairs, min, max) {
+                    if (max - min > best + EVEN_MARGIN + 0.001) return;
+                    if (!rest.length) {
+                        best = Math.min(best, max - min);
+                        all.push({ gap: max - min, pairs: pairs });
+                        return;
+                    }
+                    for (let i = 1; i < rest.length; i++) {
+                        const sum = rest[0].hcpIndex + rest[i].hcpIndex;
+                        walk(rest.slice(1, i).concat(rest.slice(i + 1)), pairs.concat([[rest[0], rest[i]]]), Math.min(min, sum), Math.max(max, sum));
+                    }
+                })(players, [], Infinity, -Infinity);
+                const good = all.filter(function (x) { return x.gap <= best + EVEN_MARGIN + 0.001; });
+                const pick = good[Math.floor(Math.random() * good.length)];
+                return shuffleArray(pick.pairs).reduce(function (out, pair) { return out.concat(shuffleArray(pair)); }, []);
+            }
+
+            function performShuffleAll(even) {
                 const allPlayers = [];
                 state.teams.forEach(function (t) { allPlayers.push(t.player1, t.player2); });
-                const mixed = shuffleArray(allPlayers);
+                const mixed = even ? drawEvenPairs(allPlayers) : shuffleArray(allPlayers);
                 state.teams.forEach(function (t, i) {
                     t.player1 = mixed[i * 2];
                     t.player2 = mixed[i * 2 + 1];
@@ -2826,10 +2855,17 @@
 
             function openConfirmModal(action) {
                 pendingConfirmAction = action;
+                const missing = state.teams.reduce(function (n, t) { return n + (t.player1.ok ? 0 : 1) + (t.player2.ok ? 0 : 1); }, 0);
                 const map = {
+                    shuffleEven: {
+                        icon: '⚖️', title: 'Sortear parejas igualadas',
+                        text: (missing ? '⚠️ Falta' + (missing > 1 ? 'n ' : ' ') + missing + ' hándicap' + (missing > 1 ? 's' : '') + ' por confirmar: ponlos antes o el reparto no será justo. ' : '') +
+                            'Se sortean 6 parejas con una suma de hándicaps parecida, y también las salidas (10:50 / 11:00 / 11:10h). Se borrarán los golpes y habrá que enviar el nuevo sorteo al grupo.',
+                        btn: 'Sortear igualadas'
+                    },
                     shuffle: {
-                        icon: '🎲', title: 'Sortear Parejas y Partidas',
-                        text: 'Se mezclarán los 12 jugadores en 6 parejas nuevas y se sortearán las salidas (10:50 / 11:00 / 11:10h). Se borrarán los golpes y habrá que enviar el nuevo sorteo al grupo.',
+                        icon: '🎲', title: 'Sortear todo al azar',
+                        text: 'Se mezclarán los 12 jugadores sin mirar el hándicap en 6 parejas nuevas y se sortearán las salidas (10:50 / 11:00 / 11:10h). Se borrarán los golpes y habrá que enviar el nuevo sorteo al grupo.',
                         btn: 'Sortear todo'
                     },
                     shuffleFlights: {
@@ -2884,7 +2920,8 @@
                 if (typeof act === 'function') { act(); maybeAskRole(); return; }
                 if (!requireOrg()) return;
                 if (state.demo && act !== 'simulateDemo') exitDemo();
-                if (act === 'shuffle') performShuffleAll();
+                if (act === 'shuffleEven') performShuffleAll(true);
+                else if (act === 'shuffle') performShuffleAll(false);
                 else if (act === 'shuffleFlights') performShuffleFlights(false);
                 else if (act === 'simulateDemo') runRealSimulation();
                 else if (act === 'resetScores') resetScoresOnly();
