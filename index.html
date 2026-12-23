@@ -837,8 +837,10 @@
             const FLIGHT_TIMES = ['10:50', '11:00', '11:10'];
 
             // Recorrido oficial de 18 hoyos de León Golf (12 hoyos = Par 49; 18 hoyos = Par 72)
-            const LEON_PARS = [5, 3, 4, 4, 4, 4, 5, 3, 4, 4, 4, 5, 3, 4, 4, 5, 3, 4];
-            const LEON_HCP  = [11, 17, 1, 7, 13, 3, 9, 15, 5, 10, 4, 14, 18, 2, 12, 8, 16, 6];
+            const LEON_PARS = [5, 3, 4, 4, 4, 4, 5, 3, 4, 4, 4, 5, 3, 5, 4, 4, 3, 4];
+            const LEON_HCP  = [11, 15, 7, 5, 3, 13, 9, 17, 1, 8, 4, 16, 14, 6, 10, 12, 18, 2];
+            // Los sorteos hechos antes de corregir el campo traen cambiados los pares del 14 y del 16
+            function fixPars(list) { return list.join('') === '534444534445344534' ? LEON_PARS.slice() : list; }
 
             // Barras oficiales de León Golf (Slope y Valor de Campo)
             const LEON_TEES = {
@@ -1176,7 +1178,7 @@
                         showFullTable: false,
                         scoringMode: ['stableford', 'net', 'gross'].indexOf(parsed.scoringMode) >= 0 ? parsed.scoringMode : 'stableford',
                         hcpFormula: ['rfeg_35_15', 'sum_25', 'sum_20'].indexOf(parsed.hcpFormula) >= 0 ? parsed.hcpFormula : 'rfeg_35_15',
-                        pars: (Array.isArray(parsed.pars) && parsed.pars.length === 18) ? parsed.pars.map(function (p) { return Math.max(3, Math.min(5, Number(p) || 4)); }) : LEON_PARS.slice(),
+                        pars: (Array.isArray(parsed.pars) && parsed.pars.length === 18) ? fixPars(parsed.pars.map(function (p) { return Math.max(3, Math.min(5, Number(p) || 4)); })) : LEON_PARS.slice(),
                         flights: flightsFromPairs(Array.isArray(parsed.flights) ? parsed.flights.map(function (f) { return f && f.teamIds; }) : null) || createDefaultFlights(),
                         teams: def.teams.map(function (dt, i) {
                             const found = Array.isArray(parsed.teams)
@@ -3218,7 +3220,7 @@
                 state.currentHole = Math.min(state.currentHole, state.activeHoles);
                 if (FORMULAS.indexOf(p.m) >= 0) state.hcpFormula = p.m;
                 if (MODES.indexOf(p.o) >= 0 && p.o !== state.official) { state.official = p.o; state.scoringMode = p.o; }
-                if (/^[345]{18}$/.test(p.p)) state.pars = p.p.split('').map(Number);
+                if (/^[345]{18}$/.test(p.p)) state.pars = fixPars(p.p.split('').map(Number));
                 state.flights = flights;
                 p.q.forEach(function (row, i) {
                     const t = getTeamById(i + 1);
@@ -3514,7 +3516,7 @@
                 state.currentHole = Math.min(state.currentHole, state.activeHoles);
                 if (FORMULAS.indexOf(l.m) >= 0) state.hcpFormula = l.m;
                 if (MODES.indexOf(l.o) >= 0 && l.o !== state.official) { state.official = l.o; state.scoringMode = l.o; }
-                if (/^[345]{18}$/.test(l.p)) state.pars = l.p.split('').map(Number);
+                if (/^[345]{18}$/.test(l.p)) state.pars = fixPars(l.p.split('').map(Number));
                 (Array.isArray(l.hc) ? l.hc : []).forEach(function (x) {
                     state.teams.forEach(function (t) {
                         [t.player1, t.player2].forEach(function (p) {
