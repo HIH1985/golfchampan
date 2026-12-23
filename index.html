@@ -294,9 +294,9 @@
                     <div id="readOnlyBanner" class="hidden bg-champagne-50 border border-champagne-300 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
                         <div class="text-xs text-slate-800">
                             <strong class="font-black">👀 Solo lectura</strong>
-                            <span class="block text-[11px] text-slate-600">Aquí solo anota un jugador de cada pareja de esta partida.</span>
+                            <span id="readOnlyWho" class="block text-[11px] text-slate-600"></span>
                         </div>
-                        <button type="button" onclick="openRoleModal()" class="shrink-0 bg-forest-800 text-white text-[11px] font-extrabold px-2.5 py-2 rounded-xl active:scale-95">Anoto yo</button>
+                        <button type="button" id="readOnlyBtn" onclick="openRoleModal()" class="shrink-0 bg-forest-800 text-white text-[11px] font-extrabold px-2.5 py-2 rounded-xl active:scale-95">¿Quién soy?</button>
                     </div>
 
                     <div id="flightLockedBanner" class="hidden bg-forest-50 border border-forest-300 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
@@ -415,7 +415,7 @@
                 <div class="bg-white rounded-3xl p-4 shadow-soft border border-slate-200/80 space-y-2.5">
                     <div>
                         <h3 class="font-display text-xl text-slate-900">Orden de salida</h3>
-                        <p class="text-[11px] text-slate-500">Cada pareja marca a su rival y las dos tarjetas tienen que coincidir.</p>
+                        <p class="text-[11px] text-slate-500">✍️ Capitán: el de hándicap más bajo. Anota lo suyo y lo de la pareja rival, y las dos tarjetas tienen que coincidir.</p>
                     </div>
                     <div id="setupFlightsSummary" class="space-y-2"></div>
                 </div>
@@ -766,7 +766,7 @@
                 <button type="button" onclick="closeRoleModal()" aria-label="Cerrar" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 font-bold shrink-0">✕</button>
             </div>
             <div id="roleOptions" class="space-y-2 min-w-0 overflow-y-auto" style="overscroll-behavior: contain; min-height: 0"></div>
-            <button type="button" id="roleDone" onclick="closeRoleModal()" class="w-full py-4 rounded-2xl text-sm font-black bg-forest-800 text-white shadow-card active:scale-[0.98] transition shrink-0">Continuar</button>
+            <button type="button" id="roleDone" onclick="roleContinue()" class="w-full py-4 rounded-2xl text-sm font-black bg-forest-800 text-white shadow-card active:scale-[0.98] transition shrink-0">Continuar</button>
         </div>
     </div>
 
@@ -1199,15 +1199,31 @@
             // ---------------------------------------------------------------------
             // QUIÉN ES ESTE MÓVIL (no se comparte): marcador de una partida y/u organizador
             // ---------------------------------------------------------------------
-            let role = { set: false, team: 0, org: false }; // team = pareja que anota con este móvil
+            let role = { set: false, me: 0, team: 0, org: false }; // me = jugador; team = pareja que anota con este móvil (0 = no anota)
             try {
                 const rr = JSON.parse(window.localStorage.getItem(ROLE_KEY) || 'null');
-                if (rr) role = { set: true, team: [1, 2, 3, 4, 5, 6].indexOf(rr.team) >= 0 ? rr.team : 0, org: Boolean(rr.org) };
+                if (rr) role = { set: true, me: Number(rr.me) || 0, team: [1, 2, 3, 4, 5, 6].indexOf(rr.team) >= 0 ? rr.team : 0, org: Boolean(rr.org) };
             } catch (e) {}
 
             function saveRole() {
                 role.set = true;
                 try { window.localStorage.setItem(ROLE_KEY, JSON.stringify(role)); } catch (e) {}
+            }
+
+            // Capitán = hándicap más bajo de la pareja; es quien anota
+            function captainOf(t) {
+                const a = t.player1, b = t.player2;
+                return (a.hcpIndex - b.hcpIndex || a.pid - b.pid) <= 0 ? a : b;
+            }
+
+            function teamOfPlayer(pid) {
+                return state.teams.find(function (t) { return t.player1.pid === pid || t.player2.pid === pid; }) || null;
+            }
+
+            // Pareja que me toca anotar: la mía si soy el capitán
+            function teamToScore() {
+                const t = teamOfPlayer(role.me);
+                return t && captainOf(t).pid === role.me ? t.id : 0;
             }
 
             function canScore(flightId) { return role.team > 0 && getTeamFlight(role.team).id === flightId; }
@@ -1288,26 +1304,64 @@
                 // Antes del sorteo no hay parejas que elegir
                 if (state.drawId === 'base') {
                     document.getElementById('roleTitle').textContent = 'Aún no hay sorteo';
-                    document.getElementById('roleIntro').innerHTML = 'Cuando el organizador haga el sorteo, llegará un <strong>enlace al grupo de WhatsApp</strong>. Ábrelo y ahí elegirás tu pareja.';
+                    document.getElementById('roleIntro').innerHTML = 'Cuando el organizador haga el sorteo, llegará un <strong>enlace al grupo de WhatsApp</strong>. Ábrelo y toca tu nombre: la app te dirá si te toca anotar.';
                     document.getElementById('roleOptions').innerHTML = org +
                         '<button type="button" onclick="closeRoleModal(); openPlayerCheckinModal()" class="w-full py-2.5 rounded-xl text-xs font-extrabold text-forest-900 bg-forest-50 border border-forest-200">👤 Poner mi hándicap</button>';
                     done.textContent = role.org ? 'Continuar como organizador →' : 'Entrar a mirar →';
                     return;
                 }
-                document.getElementById('roleTitle').textContent = '¿Quién anota aquí?';
-                document.getElementById('roleIntro').innerHTML = 'Cada pareja juega <strong>una sola bola</strong>. Anota <strong>un jugador de cada pareja</strong>: lo suyo y lo de la pareja rival. Si anotas tú, toca tu pareja.';
-                done.textContent = role.team ? 'Empezar a anotar →' : 'Continuar sin anotar →';
+                const mine = teamOfPlayer(role.me), cap = mine && captainOf(mine), scoring = mine && role.team === mine.id;
+                document.getElementById('roleTitle').textContent = '¿Quién eres?';
+                document.getElementById('roleIntro').innerHTML = 'Toca tu nombre. En cada pareja <strong>anota el capitán</strong> (✍️), que es el de hándicap más bajo: lo suyo y lo de la pareja rival.';
+                done.textContent = role.team ? 'Empezar a anotar →' : (mine ? 'Seguir el torneo en directo →' : 'Entrar solo a mirar →');
                 let html = state.flights.map(function (f) {
                     return '<div class="text-[11px] font-black text-slate-500 pt-1">Partida ' + f.id + ' · ' + f.teeTime + 'h</div>' +
                         getFlightTeams(f.id).map(function (t) {
-                            const riv = getTeamById(rivalOf(t.id));
-                            return opt(role.team === t.id, 'setRoleTeam(' + t.id + ')', '✍️ ' + escapeHtml(t.player1.name) + ' y ' + escapeHtml(t.player2.name),
-                                'Marcamos a ' + escapeHtml(riv.player1.name) + ' y ' + escapeHtml(riv.player2.name));
+                            const c = captainOf(t);
+                            let box = '<div class="grid grid-cols-2 gap-2">' + [c, c === t.player1 ? t.player2 : t.player1].map(function (pl) {
+                                const on = role.me === pl.pid;
+                                return '<button type="button" onclick="setRoleMe(' + pl.pid + ')" aria-pressed="' + on + '" class="min-w-0 text-left rounded-2xl border-2 px-3 py-2.5 active:scale-95 transition ' + (on ? 'bg-forest-50 border-forest-700' : 'bg-white border-slate-200') + '">' +
+                                    '<span class="block text-[13px] font-black text-slate-900 truncate">' + (on ? '✓ ' : '') + escapeHtml(pl.name) + '</span>' +
+                                    '<span class="block text-[11px] ' + (pl === c ? 'font-black text-forest-700">✍️ Capitán, anota' : 'text-slate-600">No anota') + '</span></button>';
+                            }).join('') + '</div>';
+                            if (mine === t) {
+                                const riv = getTeamById(rivalOf(t.id));
+                                box += '<div class="text-xs text-slate-800 bg-champagne-50 border border-champagne-300 rounded-2xl px-3.5 py-2.5">' + (scoring
+                                    ? '✍️ <strong>Anotas tú</strong>: lo vuestro y lo de ' + escapeHtml(riv.player1.name) + ' y ' + escapeHtml(riv.player2.name) + '.' + (cap.pid === role.me ? '' : ' <button type="button" onclick="setRoleMe(' + role.me + ')" class="font-black underline">Que anote ' + escapeHtml(cap.name) + '</button>')
+                                    : '👀 Anota <strong>' + escapeHtml(cap.name) + '</strong>. Tú lo sigues en directo. <button type="button" onclick="takeOverScoring()" class="font-black underline">¿No puede? Anoto yo</button>') + '</div>';
+                            }
+                            return box;
                         }).join('');
                 }).join('');
-                html += opt(role.team === 0, 'setRoleTeam(0)', '👀 No anoto, solo miro', 'Ya anota mi compañero. Si anotas tú, toca tu pareja arriba');
                 html += '<div class="pt-1.5 border-t border-slate-100"></div>' + org;
                 document.getElementById('roleOptions').innerHTML = html;
+            }
+
+            function setRoleMe(pid) {
+                role.me = pid;
+                focusMyFlight();
+                setRoleTeam(teamToScore());
+            }
+
+            function focusMyFlight() {
+                const t = teamOfPlayer(role.me);
+                if (t) state.selectedFlight = getTeamFlight(t.id).id;
+            }
+
+            function roleContinue() {
+                if (role.team && state.drawId !== 'base') setRoleTeam(role.team); // lleva a su partida y a su primer hoyo pendiente
+                closeRoleModal();
+            }
+
+            // El capitán se queda sin móvil: anota su compañero
+            function takeOverScoring() {
+                const t = teamOfPlayer(role.me);
+                if (!t) { openRoleModal(); return; }
+                document.getElementById('roleModal').classList.add('hidden');
+                askConfirm('Anotar en lugar del capitán', 'El capitán es ' + captainOf(t).name + '. Hazlo solo si no puede anotar: si anotáis los dos, las tarjetas se pisan.', 'Anoto yo', function () {
+                    setRoleTeam(t.id);
+                    toast('✍️ Ahora anotas tú en lugar de ' + captainOf(t).name);
+                });
             }
 
             function setRoleTeam(id) {
@@ -1940,6 +1994,7 @@
                 const locked = mine ? isCardSigned(role.team) : isFlightSigned(flight.id);
                 renderVerifyBox(flight, h, mine, locked);
                 document.getElementById('readOnlyBanner').classList.toggle('hidden', mine);
+                document.getElementById('readOnlyWho').textContent = 'En esta partida anotan los capitanes: ' + pair.map(function (t) { return captainOf(t).name; }).join(' y ') + '.';
                 document.getElementById('btnSendMyFlight').classList.toggle('hidden', !mine);
                 document.getElementById('btnUnlock').classList.toggle('hidden', !mine);
                 document.getElementById('readOnlyBanner').classList.toggle('hidden', mine || locked);
@@ -2083,10 +2138,10 @@
                                 (signed ? '<span class="text-[11px] font-black text-forest-700 bg-forest-50 border border-forest-200 px-1.5 py-0.5 rounded-md">✓ Firmada</span>' : '') +
                             '</div>' +
                             '<div class="text-xs font-bold text-slate-700 mt-1.5 truncate">' +
-                                escapeHtml(pair[0].name) + ' <span class="text-slate-500 font-semibold">(' + escapeHtml(pair[0].player1.name) + ' &amp; ' + escapeHtml(pair[0].player2.name) + ')</span>' +
+                                escapeHtml(pair[0].name) + ' <span class="text-slate-500 font-semibold">(' + escapeHtml(pairLabel(pair[0])) + ')</span>' +
                             '</div>' +
                             '<div class="text-xs font-bold text-slate-700 truncate">' +
-                                escapeHtml(pair[1].name) + ' <span class="text-slate-500 font-semibold">(' + escapeHtml(pair[1].player1.name) + ' &amp; ' + escapeHtml(pair[1].player2.name) + ')</span>' +
+                                escapeHtml(pair[1].name) + ' <span class="text-slate-500 font-semibold">(' + escapeHtml(pairLabel(pair[1])) + ')</span>' +
                             '</div>' +
                         '</div>' +
                     '</div>';
@@ -2795,7 +2850,8 @@
             function performShuffleFlights(silent) {
                 const ids = shuffleArray(state.teams.map(function (t) { return t.id; }));
                 state.flights = flightsFromPairs([[ids[0], ids[1]], [ids[2], ids[3]], [ids[4], ids[5]]]);
-                role.team = 0; // tras sortear, cada uno vuelve a elegir su pareja
+                role.team = teamToScore(); // tras sortear puede cambiar el capitán
+                focusMyFlight();
                 saveRole();
                 startNewDraw();
                 renderAll();
@@ -3025,7 +3081,7 @@
             function closeShareModal() {
                 document.getElementById('shareModal').classList.add('hidden');
                 // El organizador también juega: tras enviar el sorteo se le pregunta una vez si anota
-                if (role.org && !role.team && !state.demo && state.drawId !== 'base' && askedDraw !== state.drawId && !hasAnyScore()) {
+                if (role.org && !state.demo && state.drawId !== 'base' && askedDraw !== state.drawId && !hasAnyScore()) {
                     askedDraw = state.drawId;
                     openRoleModal();
                 }
@@ -3091,6 +3147,11 @@
 
             function snapshotFooter() { return '\n📲 Síguelo en directo, ' + linkOrCode(encodeData(buildSnapshot())); }
 
+            function pairLabel(t) {
+                const c = captainOf(t);
+                return '✍️ ' + c.name + ' y ' + (c === t.player1 ? t.player2 : t.player1).name;
+            }
+
             function copyFullDrawSyncMessage() {
                 if (role.org && state.drawId === 'base') { state.drawId = newId(); saveCfg(); liveStart(); }
                 let msg = '🎄⛳ *TORNEO GOLFCHAMPÁN · LEÓN GOLF*\n';
@@ -3099,11 +3160,11 @@
                 state.flights.forEach(function (f) {
                     msg += '🕒 *Partida ' + f.id + ' (' + f.teeTime + 'h)*\n';
                     getFlightTeams(f.id).forEach(function (t) {
-                        msg += ' • *' + t.name + '* (' + t.player1.name + ' y ' + t.player2.name + ' · Hcp ' + calcTeamPlayingHcp(t) + ')\n';
+                        msg += ' • *' + t.name + '* (' + pairLabel(t) + ' · Hcp ' + calcTeamPlayingHcp(t) + ')\n';
                     });
                     msg += '\n';
                 });
-                msg += '✍️ Una sola bola por pareja. Anota *un jugador de cada pareja*: lo suyo y lo de la pareja rival. La app comprueba que coinciden. El compañero elige "Solo miro".\n';
+                msg += '✍️ = *capitán* (hándicap más bajo de la pareja). Es quien anota: lo suyo y lo de la pareja rival. La app comprueba que coinciden.\n👉 Abrid todos el enlace y tocad vuestro nombre.\n';
                 openShareModal('🎲 Enviar Sorteo al Grupo', msg + snapshotFooter());
             }
 
@@ -3185,7 +3246,8 @@
                 state.liveCfg = null;
                         state.currentHole = 1;
                         applyConfig(p, flights);
-                        role.team = 0;
+                        role.team = teamToScore();
+                        focusMyFlight();
                         saveRole();
                         role.set = false; // con sorteo nuevo se vuelve a preguntar quién anota
                         const out = mergeCards(p, true);
@@ -3643,6 +3705,9 @@
             window.openRoleModal = openRoleModal;
             window.closeRoleModal = closeRoleModal;
             window.setRoleTeam = setRoleTeam;
+            window.setRoleMe = setRoleMe;
+            window.roleContinue = roleContinue;
+            window.takeOverScoring = takeOverScoring;
             window.acceptRivalScore = acceptRivalScore;
             window.toggleRoleOrg = toggleRoleOrg;
             window.updateOfficial = updateOfficial;
