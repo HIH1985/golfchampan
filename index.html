@@ -1121,10 +1121,13 @@
                 return n;
             }
 
+            // Una firma vale mientras la tarjeta esté completa: si se alarga el torneo, se sigue anotando y se firma de nuevo
+            function isCardSigned(teamId) {
+                return Boolean(state.cards[teamId].sg) && cardHoles(teamId) >= state.activeHoles;
+            }
+
             function isFlightVerified(flightId) {
-                return getFlightById(flightId).teamIds.every(function (id) {
-                    return state.cards[id].sg && cardHoles(id) >= state.activeHoles;
-                }) && getDiffs(flightId).length === 0;
+                return getFlightById(flightId).teamIds.every(isCardSigned) && getDiffs(flightId).length === 0;
             }
 
             function rivalOf(teamId) {
@@ -1911,7 +1914,7 @@
                 }
 
                 const mine = canScore(flight.id);
-                const locked = mine ? Boolean(state.cards[role.team].sg) : isFlightSigned(flight.id);
+                const locked = mine ? isCardSigned(role.team) : isFlightSigned(flight.id);
                 renderVerifyBox(flight, h, mine, locked);
                 document.getElementById('readOnlyBanner').classList.toggle('hidden', mine);
                 document.getElementById('btnSendMyFlight').classList.toggle('hidden', !mine);
@@ -2238,7 +2241,7 @@
                     openRoleModal();
                     return false;
                 }
-                if (state.cards[role.team].sg) {
+                if (isCardSigned(role.team)) {
                     toast('Tarjeta firmada. Pulsa "🔓 Corregir" para editar.');
                     return false;
                 }
@@ -2249,6 +2252,8 @@
             function editPair(idx, fn) {
                 if (!ensureUnlockedFlight()) return;
                 const pair = myPair();
+                state.cards[role.team].sg = '';
+                state.cards[role.team].img = '';
                 fn(pair[idx], pair[1 - idx], state.currentHole);
                 saveFlight();
                 renderPlayTab();
@@ -2531,7 +2536,7 @@
                 document.getElementById('signComparisonTable').innerHTML = tbl + '</tbody></table>';
 
                 const diffs = getDiffs(flight.id);
-                const signed = mine && Boolean(state.cards[role.team].sg);
+                const signed = mine && isCardSigned(role.team);
                 let msg = '', pads = 0;
                 if (diffs.length) {
                     const holes = diffs.map(function (d) { return d.hole; }).filter(function (h, i, a) { return a.indexOf(h) === i; });
@@ -2576,14 +2581,14 @@
 
             function renderSignedPreviews(pair, verified) {
                 document.getElementById('signedPreviewsRow').innerHTML = pair.map(function (t) {
-                    const c = state.cards[t.id];
-                    const content = !c.sg
+                    const c = state.cards[t.id], ok = isCardSigned(t.id);
+                    const content = !ok
                         ? '<div class="text-xs font-bold text-slate-500 py-4">⏳ Falta su firma</div>'
                         : (/^data:image\/png;base64,/.test(c.img)
                             ? '<img src="' + escapeHtml(c.img) + '" alt="Firma" class="h-14 mx-auto object-contain">'
                             : '<div class="font-hand text-2xl text-forest-900 py-2">' + escapeHtml(t.player1.name) + '</div>');
                     return '<div class="bg-white border border-slate-200 rounded-2xl p-2 text-center">' +
-                        '<div class="text-[11px] font-bold text-slate-500 mb-1 truncate">' + escapeHtml(t.name) + (c.sg ? ' · ' + escapeHtml(c.sg) : '') + '</div>' + content + '</div>';
+                        '<div class="text-[11px] font-bold text-slate-500 mb-1 truncate">' + escapeHtml(t.name) + (ok ? ' · ' + escapeHtml(c.sg) : '') + '</div>' + content + '</div>';
                 }).join('');
                 document.getElementById('signDoneMeta').textContent = verified
                     ? 'Las dos tarjetas coinciden y están firmadas'
@@ -3343,7 +3348,7 @@
                     renderLive();
                     if (document.hidden) return; // al volver a la app se reanuda
                     const done = state.teams.every(function (t) { return t.signed; });
-                    live.retryTimer = setTimeout(function () { livePoll(topic, round); }, done ? 60000 : POLL_MS);
+                    live.retryTimer = setTimeout(function () { livePoll(topic, round); }, done ? 15000 : POLL_MS);
                 });
             }
 
@@ -3361,9 +3366,11 @@
                 });
                 if (cfg && cfg.c > state.cfgRev && cfg.c > (state.liveCfg ? state.liveCfg.c : 0)) {
                     state.liveCfg = cfg;
+                    const holesBefore = state.activeHoles;
                     applyLiveCfg();
                     saveLocal();
                     refreshView();
+                    if (state.activeHoles !== holesBefore) toast('⛳ Ahora se juega a ' + state.activeHoles + ' hoyos');
                 }
                 if (!rows.some(function (row, i) { return row && row[0] > state.cards[i + 1].rev; })) return;
                 const msg = mergeCards({ s: rows }, false);
