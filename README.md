@@ -6,4 +6,4 @@ App del torneo Golfchampán en León Golf (scramble por parejas): marcaje cruzad
 - `sw.js`: permite recargarla sin cobertura.
 - `firestore.rules`: reglas para la base de datos del directo.
 
-Para activar el directo con Firestore, poner el ID del proyecto en `FIRE_PROJECT`, dentro de `index.html`.
+El directo usa la base de datos Firestore del proyecto indicado en `FIRE_PROJECT`, dentro de `index.html`.
