@@ -3374,6 +3374,16 @@
                 if (!role.org) return '👤 Ese enlace es solo para el organizador';
                 const all = [];
                 state.teams.forEach(function (t) { all.push(t.player1, t.player2); });
+                // Lista completa: [[nombre, hándicap], ...]. Solo se carga si están los 12
+                if (Array.isArray(p.l)) {
+                    const found = p.l.map(function (x) { return all.find(function (y) { return y.name === x[0] && isFinite(x[1]); }); });
+                    if (found.length !== all.length || found.some(function (y, i) { return !y || found.indexOf(y) !== i; })) return '⚠️ La lista no coincide con los 12 jugadores. No se ha cambiado nada.';
+                    found.forEach(function (y, i) { y.hcpIndex = parseHcp(Number(p.l[i][1]), y.hcpIndex); y.ok = true; });
+                    saveCfg();
+                    activeTab = 'teams';
+                    renderAll();
+                    return '✅ Cargados los hándicaps de los 12';
+                }
                 const pl = all.find(function (x) { return x.name === p.w; }) || all.find(function (x) { return x.pid === p.i; });
                 if (!pl || !isFinite(p.h)) return false;
                 pl.name = String(p.n || pl.name).slice(0, 40);
