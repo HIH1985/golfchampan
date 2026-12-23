@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /golfchampan/{sorteo} {
+      allow get: if sorteo.size() == 16;
+      allow create, update: if sorteo.size() == 16
+        && request.time < timestamp.date(2027, 1, 15)
+        && request.resource.data.keys().hasOnly(['c1','c2','c3','c4','c5','c6','cfg']);
+    }
+  }
+}
