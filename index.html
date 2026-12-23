@@ -757,16 +757,16 @@
 
     <!-- ==================== MODAL: ¿QUIÉN SOY? ==================== -->
     <div id="roleModal" onclick="if(event.target===this) closeRoleModal()" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-        <div class="sheet-enter bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-3.5 max-h-[92vh] overflow-y-auto safe-bottom">
-            <div class="flex items-start justify-between gap-2">
+        <div class="sheet-enter bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full p-5 shadow-2xl flex flex-col safe-bottom" style="max-height: 92vh; max-height: 92dvh; gap: 14px">
+            <div class="flex items-start justify-between gap-2 shrink-0">
                 <div>
-                    <h3 class="font-display text-2xl text-slate-900">¿Quién anota aquí?</h3>
-                    <p class="text-xs text-slate-600 mt-1 leading-relaxed">Scramble por parejas: cada pareja juega <strong>una sola bola</strong> y tiene <strong>un solo resultado</strong>. Anota <strong>un jugador de cada pareja</strong>: apunta lo suyo y lo de la pareja rival, y la app comprueba que las dos tarjetas coinciden.</p>
+                    <h3 id="roleTitle" class="font-display text-2xl text-slate-900">¿Quién anota aquí?</h3>
+                    <p id="roleIntro" class="text-xs text-slate-600 mt-1 leading-relaxed">Scramble por parejas: cada pareja juega <strong>una sola bola</strong> y tiene <strong>un solo resultado</strong>. Anota <strong>un jugador de cada pareja</strong>: apunta lo suyo y lo de la pareja rival, y la app comprueba que las dos tarjetas coinciden.</p>
                 </div>
                 <button type="button" onclick="closeRoleModal()" aria-label="Cerrar" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 font-bold shrink-0">✕</button>
             </div>
-            <div id="roleOptions" class="space-y-2"></div>
-            <button type="button" onclick="closeRoleModal(); openPlayerCheckinModal()" class="w-full py-2.5 rounded-xl text-xs font-extrabold text-forest-900 bg-forest-50 border border-forest-200">👤 Poner mi hándicap</button>
+            <div id="roleOptions" class="space-y-2 min-w-0 overflow-y-auto" style="overscroll-behavior: contain; min-height: 0"></div>
+            <button type="button" id="roleDone" onclick="closeRoleModal()" class="w-full py-4 rounded-2xl text-sm font-black bg-forest-800 text-white shadow-card active:scale-[0.98] transition shrink-0">Continuar</button>
         </div>
     </div>
 
@@ -943,6 +943,12 @@
             // =====================================================================
             // 3. ESTADO DEL TORNEO Y PERSISTENCIA LOCAL
             // =====================================================================
+            // Hándicaps exactos de la RFEG (23 dic 2026)
+            const HCPS = {
+                'Cristian': 17.9, 'Galan': 22.1, 'Fon': 27.5, 'Alex': 36.0, 'Hugo': 21.2, 'Jorge Diez Michel': 36.0,
+                'Choco': 5.1, 'Pepenacho': 13.9, 'Hector': 11.7, 'Muñoz': 13.0, 'Cesinar': 36.0, 'Sergio': 22.9
+            };
+
             function createDefaultTeams() {
                 const defs = [
                     { id: 1, name: 'Cortos del Húmedo',     p1: 'Cristian', p2: 'Galan' },
@@ -956,8 +962,8 @@
                     return {
                         id: d.id,
                         name: d.name,
-                        player1: { pid: i * 2 + 1, name: d.p1, hcpIndex: 18.0, tee: 'amarillas', ok: false },
-                        player2: { pid: i * 2 + 2, name: d.p2, hcpIndex: 18.0, tee: 'amarillas', ok: false },
+                        player1: { pid: i * 2 + 1, name: d.p1, hcpIndex: HCPS[d.p1], tee: 'amarillas', ok: true },
+                        player2: { pid: i * 2 + 2, name: d.p2, hcpIndex: HCPS[d.p2], tee: 'amarillas', ok: true },
                         scores: {},
                         events: {},
                         checklist: { buggy: false, champagne: false, pot: false },
@@ -1185,6 +1191,10 @@
             }
 
             let state = loadLocal();
+            // Móviles que abrieron la app antes de tener los hándicaps cargados
+            if (state.drawId === 'base') state.teams.forEach(function (t) {
+                [t.player1, t.player2].forEach(function (p) { if (!p.ok && p.name in HCPS) { p.hcpIndex = HCPS[p.name]; p.ok = true; } });
+            });
 
             // ---------------------------------------------------------------------
             // QUIÉN ES ESTE MÓVIL (no se comparte): marcador de una partida y/u organizador
@@ -1273,6 +1283,20 @@
                         '<span class="min-w-0"><span class="block text-[13px] font-black text-slate-900">' + title + '</span>' +
                         '<span class="block text-[11px] text-slate-600 leading-snug">' + sub + '</span></span></button>';
                 }
+                const org = opt(role.org, 'toggleRoleOrg()', '🎩 ' + (state.drawId === 'base' ? 'Soy el organizador' : 'Además, soy el organizador'), 'Solo una persona: hándicaps, sorteo, ajustes y bote');
+                const done = document.getElementById('roleDone');
+                // Antes del sorteo no hay parejas que elegir
+                if (state.drawId === 'base') {
+                    document.getElementById('roleTitle').textContent = 'Aún no hay sorteo';
+                    document.getElementById('roleIntro').innerHTML = 'Cuando el organizador haga el sorteo, llegará un <strong>enlace al grupo de WhatsApp</strong>. Ábrelo y ahí elegirás tu pareja.';
+                    document.getElementById('roleOptions').innerHTML = org +
+                        '<button type="button" onclick="closeRoleModal(); openPlayerCheckinModal()" class="w-full py-2.5 rounded-xl text-xs font-extrabold text-forest-900 bg-forest-50 border border-forest-200">👤 Poner mi hándicap</button>';
+                    done.textContent = role.org ? 'Continuar como organizador →' : 'Entrar a mirar →';
+                    return;
+                }
+                document.getElementById('roleTitle').textContent = '¿Quién anota aquí?';
+                document.getElementById('roleIntro').innerHTML = 'Cada pareja juega <strong>una sola bola</strong>. Anota <strong>un jugador de cada pareja</strong>: lo suyo y lo de la pareja rival. Si anotas tú, toca tu pareja.';
+                done.textContent = role.team ? 'Empezar a anotar →' : 'Continuar sin anotar →';
                 let html = state.flights.map(function (f) {
                     return '<div class="text-[11px] font-black text-slate-500 pt-1">Partida ' + f.id + ' · ' + f.teeTime + 'h</div>' +
                         getFlightTeams(f.id).map(function (t) {
@@ -1281,9 +1305,8 @@
                                 'Marcamos a ' + escapeHtml(riv.player1.name) + ' y ' + escapeHtml(riv.player2.name));
                         }).join('');
                 }).join('');
-                html += opt(role.team === 0, 'setRoleTeam(0)', '👀 Solo miro', 'Ya anota mi compañero: yo sigo el torneo en directo');
-                html += '<div class="pt-1.5 border-t border-slate-100"></div>' +
-                    opt(role.org, 'toggleRoleOrg()', '🎩 Además, soy el organizador', 'Solo una persona: hándicaps, sorteo, ajustes y bote');
+                html += opt(role.team === 0, 'setRoleTeam(0)', '👀 No anoto, solo miro', 'Ya anota mi compañero. Si anotas tú, toca tu pareja arriba');
+                html += '<div class="pt-1.5 border-t border-slate-100"></div>' + org;
                 document.getElementById('roleOptions').innerHTML = html;
             }
 
@@ -1988,7 +2011,8 @@
                     ctaEl.innerHTML =
                         '<button type="button" onclick="openSignFlightModal()" class="w-full py-4 rounded-2xl text-sm font-black text-white bg-crimson-700 hover:bg-crimson-800 shadow-card active:scale-[0.98] transition flex items-center justify-center gap-1.5">' +
                             '<span>✍️</span><span>' + (mine ? 'Comparar y firmar tarjeta' : 'Ver tarjeta') + ' (fin hoyo ' + state.activeHoles + ')</span>' +
-                        '</button>';
+                        '</button>' +
+                        (role.org && state.activeHoles < 18 ? '<button type="button" onclick="askExtraHole()" class="w-full py-2.5 rounded-xl text-xs font-extrabold text-forest-900 bg-forest-50 border border-forest-200" style="margin-top: 8px">⛳ ¿Da tiempo? Jugar también el hoyo ' + (state.activeHoles + 1) + '</button>' : '');
                 }
             }
 
@@ -2351,6 +2375,15 @@
                 saveCfg();
                 renderAll();
                 toast('Torneo a ' + next + ' hoyos');
+            }
+
+            function askExtraHole() {
+                const next = state.activeHoles + 1;
+                askConfirm('Jugar también el hoyo ' + next, 'El torneo pasa a ' + next + ' hoyos en todos los móviles y para las tres partidas. No se borra nada, y si no da tiempo puedes volver atrás en Parejas → Ajustes.', 'Jugar ' + next + ' hoyos', function () {
+                    if (state.activeHoles + 1 !== next) return;
+                    changeHoleCount(1);
+                    if (activeTab === 'play' && state.currentHole === next - 1) { state.currentHole = next; saveLocal(); renderAll(); }
+                });
             }
 
             function updateHcpFormula(val) {
@@ -2988,8 +3021,14 @@
                 document.getElementById('shareModal').classList.remove('hidden');
             }
 
+            let askedDraw = '';
             function closeShareModal() {
                 document.getElementById('shareModal').classList.add('hidden');
+                // El organizador también juega: tras enviar el sorteo se le pregunta una vez si anota
+                if (role.org && !role.team && !state.demo && state.drawId !== 'base' && askedDraw !== state.drawId && !hasAnyScore()) {
+                    askedDraw = state.drawId;
+                    openRoleModal();
+                }
             }
 
             function copyShareModalText() {
@@ -3570,6 +3609,7 @@
             window.updateTeamField = updateTeamField;
             window.updatePlayerField = updatePlayerField;
             window.changeHoleCount = changeHoleCount;
+            window.askExtraHole = askExtraHole;
             window.updateHcpFormula = updateHcpFormula;
             window.openTeamDetailModal = openTeamDetailModal;
             window.closeTeamDetailModal = closeTeamDetailModal;
